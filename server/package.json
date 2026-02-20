@@ -1,0 +1,24 @@
+{
+  "name": "server",
+  "version": "1.0.50",
+  "types": "./dist-types/src/rpc/index.d.ts",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "bun run --watch src/index.ts",
+    "auth:generate": "bunx --bun @better-auth/cli generate --output ./db/auth.schema.ts --config ./auth.ts",
+    "db:generate": "bunx --bun drizzle-kit generate"
+  },
+  "dependencies": {
+    "@elysiajs/cors": "^1.4.1",
+    "@elysiajs/openapi": "^1.4.14",
+    "@elysiajs/server-timing": "^1.4.0",
+    "@orpc/client": "^1.13.5",
+    "@orpc/openapi": "^1.13.5",
+    "@orpc/server": "^1.13.5",
+    "elysia": "latest"
+  },
+  "devDependencies": {
+    "bun-types": "latest"
+  },
+  "module": "src/index.js"
+}
