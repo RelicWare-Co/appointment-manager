@@ -1,61 +1,97 @@
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
-import { Elysia } from "elysia";
-import { cors } from "@elysiajs/cors";
-import { db } from "../db";
-import { createAuth } from "../auth";
-import openapi from "@elysiajs/openapi";
-import { createBetterAuthOpenAPI } from "../utils/auth-openapi";
-import serverTiming from "@elysiajs/server-timing";
+import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
+import { Hono } from 'hono'
+import { cors } from 'hono/cors'
 import { RPCHandler } from '@orpc/server/fetch'
-import { onError } from '@orpc/server'
-import router from "./rpc";
+import { db } from './db';
+import { auth } from './lib/auth';
+import { router } from './rpc/router'
 
-migrate(db, { migrationsFolder: "./drizzle" });
+migrate(db, { migrationsFolder: "./drizzle" })
 
-const auth = createAuth(db);
-const authOpenAPI = createBetterAuthOpenAPI(auth);
+const app = new Hono<{
+  Variables: {
+    user: typeof auth.$Infer.Session.user | null;
+    session: typeof auth.$Infer.Session.session | null;
+  }
+}>()
 
-const handler = new RPCHandler(router, {
-  interceptors: [
-    onError((error: Error) => {
-      console.error(error)
-    }),
-  ],
+const rpcHandler = new RPCHandler(router)
+
+app.use(
+  '/api/auth/*',
+  cors({
+    origin: 'http://localhost:5173',
+    allowHeaders: ['Content-Type', 'Authorization'],
+    allowMethods: ['POST', 'GET', 'OPTIONS'],
+    exposeHeaders: ['Content-Length'],
+    maxAge: 600,
+    credentials: true,
+  }),
+)
+
+app.use(
+  '/rpc/*',
+  cors({
+    origin: 'http://localhost:5173',
+    allowHeaders: ['Content-Type', 'Authorization'],
+    allowMethods: ['POST', 'GET', 'OPTIONS'],
+    exposeHeaders: ['Content-Length'],
+    maxAge: 600,
+    credentials: true,
+  }),
+)
+
+app.use('*', async (c, next) => {
+  const session = await auth.api.getSession({ headers: c.req.raw.headers })
+
+  if (!session) {
+    c.set('user', null)
+    c.set('session', null)
+    await next()
+    return
+  }
+
+  c.set('user', session.user)
+  c.set('session', session.session)
+  await next()
 })
 
+app.on(['POST', 'GET'], '/api/auth/*', (c) => {
+  return auth.handler(c.req.raw)
+})
 
-const app = new Elysia()
-  .use(serverTiming())
-	.use(
-		openapi({
-			documentation: {
-				paths: await authOpenAPI.getPaths(),
-				components: await authOpenAPI.getComponents(),
-			},
-		}),
-	)
-	.use(
-		cors({
-			origin: Bun.env.BETTER_AUTH_CORS || "http://localhost:3000",
-			methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-			credentials: true,
-			allowedHeaders: ["Content-Type", "Authorization"],
-		}),
-	)
-    .all('/rpc*', async ({ request }: { request: Request }) => {
-    const { response } = await handler.handle(request, {
-      prefix: '/rpc',
-    })
-
-    return response ?? new Response('Not Found', { status: 404 })
-  }, {
-    parse: 'none' // Disable Elysia body parser to prevent "body already used" error
+app.use('/rpc/*', async (c, next) => {
+  const { matched, response } = await rpcHandler.handle(c.req.raw, {
+    prefix: '/rpc',
+    context: {
+      user: c.get('user'),
+      session: c.get('session'),
+    },
   })
-	.mount(auth.handler)
-	.get("/", () => "Hello Elysia")
-	.listen(Bun.env.PORT || 4000);
 
+  if (matched) {
+    return c.newResponse(response.body, response)
+  }
 
-console.log(
-	`🦊 Elysia is running at http://${app.server?.hostname}:${app.server?.port}`,
-);
+  await next()
+})
+
+app.get('/', (c) => {
+  return c.text('Hello Hono!')
+})
+
+app.get('/session', (c) => {
+  const session = c.get('session')
+  const user = c.get('user')
+
+  if (!user) return c.body(null, 401)
+
+  return c.json({
+    session,
+    user,
+  })
+})
+
+export type AppType = typeof app
+
+export default app

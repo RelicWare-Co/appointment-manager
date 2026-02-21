@@ -1,14 +1,10 @@
-import { defineConfig } from "drizzle-kit";
+import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
-  schema: [
-    "./db/*.schema.ts",
-    "./db/tables/*.schema.ts",
-    "./db/relations.ts",
-  ],
-  out: "./drizzle",
-  dialect: "sqlite",
+  out: './drizzle',
+  schema: ['./src/db/schema.ts', './src/db/auth.schema.ts'],
+  dialect: 'sqlite',
   dbCredentials: {
-    url: Bun.env.DATABASE_URL || "sqlite.db",
+    url: process.env.DB_FILE_NAME!,
   },
 });
